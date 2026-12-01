@@ -19,8 +19,8 @@ android {
         applicationId "com.fongmi.android.tv.fold"
         minSdk libs.versions.minSdk.get().toInteger()
         targetSdk libs.versions.targetSdk.get().toInteger()
-        versionCode 565
-        versionName "1.0.2-fold"
+        versionCode 566
+        versionName "1.0.2-fold.566"
         ndk { abiFilters rootProject.ext.targetAbi }
         javaCompileOptions {
             annotationProcessorOptions {
