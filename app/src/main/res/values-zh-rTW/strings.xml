@@ -1,7 +1,17 @@
 <resources xmlns:xliff="http://schemas.android.com/apk/res-auto">
 
     <!-- App -->
-    <string name="app_name">影視</string>
+    <string name="app_name">影視 Fold</string>
+
+    <!-- Foldable Tabletop -->
+    <string name="tabletop_mode">懸停模式</string>
+    <string name="tabletop_details">選集詳情</string>
+    <string name="tabletop_touchpad">觸控板</string>
+    <string name="tabletop_fullscreen">全螢幕</string>
+    <string name="tabletop_rewind_10">-10s</string>
+    <string name="tabletop_forward_10">+10s</string>
+    <string name="tabletop_touchpad_hint">左右滑動快進/快退\n左側上下調亮度 · 右側上下調音量\n雙擊播放/暫停 · 長按倍速 · 上下滑動切換集數</string>
+    <string name="tabletop_live_channels">頻道列表</string>
 
     <!-- Live -->
     <string name="live_pass">密碼</string>

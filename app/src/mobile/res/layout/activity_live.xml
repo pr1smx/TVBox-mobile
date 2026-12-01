@@ -2,45 +2,77 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/liveOuter"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="@color/black"
     android:keepScreenOn="true">
 
-    <FrameLayout
-        android:id="@+id/video"
+    <androidx.appcompat.widget.LinearLayoutCompat
+        android:id="@+id/liveRoot"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="@color/black"
-        android:clickable="true"
-        android:focusable="true">
+        android:orientation="vertical">
 
-        <androidx.media3.ui.PlayerView
-            android:id="@+id/player"
-            style="@style/Player.Live"
+        <FrameLayout
+            android:id="@+id/video"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            app:surface_type="none" />
+            android:background="@color/black"
+            android:clickable="true"
+            android:focusable="true">
 
-        <include
-            android:id="@+id/widget"
-            layout="@layout/view_widget_live"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent" />
+            <androidx.media3.ui.PlayerView
+                android:id="@+id/player"
+                style="@style/Player.Live"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                app:surface_type="none" />
 
-        <include
-            android:id="@+id/control"
-            layout="@layout/view_control_live"
+            <include
+                android:id="@+id/widget"
+                layout="@layout/view_widget_live"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+
+            <include
+                android:id="@+id/control"
+                layout="@layout/view_control_live"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="gone" />
+
+            <include
+                android:id="@+id/progress"
+                layout="@layout/view_progress"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+
+        </FrameLayout>
+
+        <View
+            android:id="@+id/hingeSpacer"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
+            android:layout_height="0dp"
+            android:background="@color/black"
             android:visibility="gone" />
 
         <include
-            android:id="@+id/progress"
-            layout="@layout/view_progress"
+            android:id="@+id/tabletop"
+            layout="@layout/view_tabletop_live"
             android:layout_width="match_parent"
-            android:layout_height="match_parent" />
+            android:layout_height="wrap_content"
+            android:visibility="gone" />
 
-    </FrameLayout>
+        <FrameLayout
+            android:id="@+id/tabletopBottomSlot"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:background="@color/black_90"
+            android:visibility="gone" />
+
+    </androidx.appcompat.widget.LinearLayoutCompat>
 
     <androidx.appcompat.widget.LinearLayoutCompat
         android:id="@+id/recycler"
@@ -87,4 +119,3 @@
 
     </androidx.appcompat.widget.LinearLayoutCompat>
 </FrameLayout>
-

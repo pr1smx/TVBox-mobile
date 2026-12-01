@@ -58,6 +58,7 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
     private FragmentStateManager mManager;
     private ActivityHomeBinding mBinding;
     private int orientation;
+    private int screenWidthDp;
 
     public static void openCache(android.content.Context context) {
         context.startActivity(new Intent(context, HomeActivity.class).putExtra("offline", true)
@@ -83,7 +84,9 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
 
     @Override
     protected void initView(Bundle savedInstanceState) {
-        orientation = getResources().getConfiguration().orientation;
+        Configuration config = getResources().getConfiguration();
+        orientation = config.orientation;
+        screenWidthDp = config.screenWidthDp;
         mBinding.navigation.setOnItemSelectedListener(this);
         PermissionUtil.requestNotify(this);
         initFragment(savedInstanceState);
@@ -235,8 +238,9 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
     }
 
     private void checkOrientation(Configuration newConfig) {
-        if (orientation != newConfig.orientation) {
+        if (orientation != newConfig.orientation || Math.abs(screenWidthDp - newConfig.screenWidthDp) >= 60) {
             orientation = newConfig.orientation;
+            screenWidthDp = newConfig.screenWidthDp;
             RefreshEvent.home();
         }
     }

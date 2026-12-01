@@ -3,15 +3,18 @@ package com.fongmi.android.tv.ui.activity;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.appcompat.widget.LinearLayoutCompat;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.media3.common.C;
 import androidx.media3.common.MediaMetadata;
@@ -65,6 +68,7 @@ import com.fongmi.android.tv.ui.dialog.PlayerEngineDialog;
 import com.fongmi.android.tv.ui.dialog.SpeedSettingDialog;
 import com.fongmi.android.tv.ui.dialog.TrackDialog;
 import com.fongmi.android.tv.utils.Biometric;
+import com.fongmi.android.tv.utils.FoldableHelper;
 import com.fongmi.android.tv.utils.ImgUtil;
 import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.PiP;
@@ -99,6 +103,10 @@ public class LiveActivity extends PlaybackActivity implements CustomKeyDown.List
     private String mPlaybackKey;
     private boolean rotate;
     private int count;
+    private FoldableHelper mFoldableHelper;
+    private FoldableHelper.FoldState mFoldState = FoldableHelper.FoldState.FLAT;
+    private boolean tabletopMode;
+    private boolean tabletopManualFullscreen;
 
     public static void start(Context context) {
         context.startActivity(new Intent(context, LiveActivity.class).putExtra("empty", LiveConfig.isEmpty()));
@@ -154,6 +162,9 @@ public class LiveActivity extends PlaybackActivity implements CustomKeyDown.List
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (!FoldableHelper.isLargeScreen(this)) {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        }
         Util.hideSystemUI(this);
     }
 
@@ -161,6 +172,7 @@ public class LiveActivity extends PlaybackActivity implements CustomKeyDown.List
     protected void initView(Bundle savedInstanceState) {
         super.initView(savedInstanceState);
         mKeyDown = CustomKeyDown.create(this, mBinding.player);
+        mFoldableHelper = new FoldableHelper(this, this::onFoldStateChanged);
         setPadding(mBinding.control.getRoot());
         setPadding(mBinding.recycler, true);
         mHides = new ArrayList<>();
@@ -201,6 +213,22 @@ public class LiveActivity extends PlaybackActivity implements CustomKeyDown.List
         mBinding.control.action.speed.setOnLongClickListener(view -> onSpeedLong());
         mBinding.control.action.getRoot().setOnTouchListener(this::onActionTouch);
         mBinding.video.setOnTouchListener((view, event) -> mKeyDown.onTouchEvent(event));
+        initTabletopEvents();
+    }
+
+    private void initTabletopEvents() {
+        mBinding.tabletop.liveTabletopPrev.setOnClickListener(v -> prevChannel());
+        mBinding.tabletop.liveTabletopPlay.setOnClickListener(v -> checkPlay());
+        mBinding.tabletop.liveTabletopNext.setOnClickListener(v -> nextChannel());
+        mBinding.tabletop.liveTabletopLine.setOnClickListener(v -> onLine());
+        mBinding.tabletop.liveTabletopScale.setOnClickListener(v -> onScale());
+        mBinding.tabletop.liveTabletopHome.setOnClickListener(v -> onHome());
+        mBinding.tabletop.liveTabletopDecode.setOnClickListener(v -> onDecode());
+        mBinding.tabletop.liveTabletopCast.setOnClickListener(v -> onCast());
+        mBinding.tabletop.liveTabletopFull.setOnClickListener(v -> {
+            tabletopManualFullscreen = true;
+            exitTabletopMode();
+        });
     }
 
     private void setRecyclerView() {
@@ -223,12 +251,15 @@ public class LiveActivity extends PlaybackActivity implements CustomKeyDown.List
 
     private void setPlaybackMode() {
         PlaybackAction.setPlaybackMode(player(), mBinding.control.action.player, mBinding.control.action.decode);
+        mBinding.tabletop.liveTabletopDecode.setText(mBinding.control.action.decode.getText());
     }
 
     private void setScale(int scale) {
         LiveSetting.putScale(scale);
         mBinding.player.setResizeMode(scale);
-        mBinding.control.action.scale.setText(ResUtil.getStringArray(R.array.select_scale)[scale]);
+        String scaleText = ResUtil.getStringArray(R.array.select_scale)[scale];
+        mBinding.control.action.scale.setText(scaleText);
+        mBinding.tabletop.liveTabletopScale.setText(scaleText);
     }
 
     private void setViewModel() {
@@ -279,7 +310,9 @@ public class LiveActivity extends PlaybackActivity implements CustomKeyDown.List
     }
 
     private void getLive() {
-        mBinding.control.action.home.setText(LiveConfig.isOnly() ? getString(R.string.live_refresh) : getHome().getName());
+        String homeText = LiveConfig.isOnly() ? getString(R.string.live_refresh) : getHome().getName();
+        mBinding.control.action.home.setText(homeText);
+        mBinding.tabletop.liveTabletopHome.setText(homeText);
         mViewModel.parse(getHome());
         showProgress();
     }
@@ -320,6 +353,7 @@ public class LiveActivity extends PlaybackActivity implements CustomKeyDown.List
     }
 
     private void setWidth(View view, int width) {
+        if (tabletopMode) return;
         ViewGroup.LayoutParams params = view.getLayoutParams();
         if (params.width == width) return;
         params.width = width;
@@ -456,12 +490,18 @@ public class LiveActivity extends PlaybackActivity implements CustomKeyDown.List
     }
 
     private void hideUI() {
+        if (tabletopMode) return;
         if (isGone(mBinding.recycler)) return;
         mBinding.recycler.setVisibility(View.GONE);
         setPosition();
     }
 
     private void showUI() {
+        if (tabletopMode) {
+            mBinding.recycler.setVisibility(View.VISIBLE);
+            setPosition();
+            return;
+        }
         if (isVisible(mBinding.recycler) || mGroupAdapter.getItemCount() == 0) return;
         mBinding.recycler.setVisibility(View.VISIBLE);
         mBinding.channel.requestFocus();
@@ -473,14 +513,16 @@ public class LiveActivity extends PlaybackActivity implements CustomKeyDown.List
         if (mChannel == null || mChannel.getData(mViewModel.getZoneId()).getList().isEmpty() || mEpgDataAdapter.getItemCount() == 0 || !mChannel.equals(item) || !mChannel.getGroup().equals(mGroup)) return;
         scrollToPosition(mBinding.epgData, item.getData(mViewModel.getZoneId()).getSelected());
         mBinding.epgData.setVisibility(View.VISIBLE);
-        mBinding.channel.setVisibility(View.GONE);
-        mBinding.group.setVisibility(View.GONE);
+        if (!tabletopMode) {
+            mBinding.channel.setVisibility(View.GONE);
+            mBinding.group.setVisibility(View.GONE);
+        }
     }
 
     private void hideEpg() {
         mBinding.channel.setVisibility(View.VISIBLE);
         mBinding.group.setVisibility(View.VISIBLE);
-        mBinding.epgData.setVisibility(View.GONE);
+        if (!tabletopMode) mBinding.epgData.setVisibility(View.GONE);
     }
 
     @Override
@@ -640,6 +682,10 @@ public class LiveActivity extends PlaybackActivity implements CustomKeyDown.List
         mBinding.widget.line.setVisibility(mChannel.getLineVisible());
         mBinding.control.action.line.setText(mBinding.widget.line.getText());
         mBinding.control.action.line.setVisibility(mBinding.widget.line.getVisibility());
+        mBinding.tabletop.liveTabletopTitle.setText(mChannel.getShow());
+        mBinding.tabletop.liveTabletopSubtitle.setText("");
+        mBinding.tabletop.liveTabletopLine.setText(mBinding.widget.line.getText());
+        mBinding.tabletop.liveTabletopLine.setVisibility(mBinding.widget.line.getVisibility());
     }
 
     private void onEpgLoaded(Epg epg) {
@@ -649,8 +695,10 @@ public class LiveActivity extends PlaybackActivity implements CustomKeyDown.List
         mEpgDataAdapter.addAll(epg.getList());
         mBinding.widget.name.setMaxEms(hasTitle ? 12 : 48);
         mBinding.widget.play.setText(data.format());
+        mBinding.tabletop.liveTabletopSubtitle.setText(data.format());
         mLive.onEpgChanged(data);
         setWidth(epg);
+        if (tabletopMode) updateTabletopRecyclerColumns();
     }
 
     private void onXmlParsed(boolean success) {
@@ -866,7 +914,9 @@ public class LiveActivity extends PlaybackActivity implements CustomKeyDown.List
     }
 
     private void updatePlayControl(boolean isPlaying) {
-        mBinding.control.play.setImageResource(isPlaying ? androidx.media3.ui.R.drawable.exo_icon_pause : androidx.media3.ui.R.drawable.exo_icon_play);
+        int res = isPlaying ? androidx.media3.ui.R.drawable.exo_icon_pause : androidx.media3.ui.R.drawable.exo_icon_play;
+        mBinding.control.play.setImageResource(res);
+        mBinding.tabletop.liveTabletopPlay.setImageResource(res);
         mPiP.update(this, isPlaying);
     }
 
@@ -1079,19 +1129,111 @@ public class LiveActivity extends PlaybackActivity implements CustomKeyDown.List
     public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode, @NonNull Configuration newConfig) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
         if (isInPictureInPictureMode) {
+            if (tabletopMode) exitTabletopMode();
             hideControl();
             hideInfo();
             hideUI();
         } else {
             hideInfo();
+            if (mFoldState.isTabletop() && !tabletopManualFullscreen) enterTabletopMode(mFoldState);
             if (isStop()) finish();
         }
+    }
+
+    private void onFoldStateChanged(@NonNull FoldableHelper.FoldState state) {
+        mFoldState = state;
+        if (!state.isTabletop()) tabletopManualFullscreen = false;
+        if (isInPictureInPictureMode()) return;
+        if (state.isTabletop() && !tabletopManualFullscreen) {
+            enterTabletopMode(state);
+        } else if (tabletopMode && !state.isTabletop()) {
+            exitTabletopMode();
+        }
+    }
+
+    private void enterTabletopMode(@NonNull FoldableHelper.FoldState state) {
+        tabletopMode = true;
+        Util.hideSystemUI(this);
+        hideControl();
+        mBinding.tabletop.getRoot().setVisibility(View.VISIBLE);
+        mBinding.tabletopBottomSlot.setVisibility(View.VISIBLE);
+        applyTabletopBounds(state);
+        mBinding.liveRoot.post(() -> applyTabletopBounds(mFoldState));
+        dockRecyclerIntoBottom();
+        if (mChannel != null) {
+            mBinding.tabletop.liveTabletopTitle.setText(mChannel.getShow());
+            mBinding.tabletop.liveTabletopLine.setText(mBinding.widget.line.getText());
+            mBinding.tabletop.liveTabletopLine.setVisibility(mBinding.widget.line.getVisibility());
+        }
+        if (service() != null && isOwner()) updatePlayControl(player().isPlaying());
+    }
+
+    private void applyTabletopBounds(@NonNull FoldableHelper.FoldState state) {
+        if (!tabletopMode || !state.isTabletop()) return;
+        int topHeight = state.getTopHeight(mBinding.liveRoot);
+        int hingeHeight = state.getHingeHeight();
+        mBinding.video.setLayoutParams(new LinearLayoutCompat.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, topHeight));
+        ViewGroup.LayoutParams spacerLp = mBinding.hingeSpacer.getLayoutParams();
+        spacerLp.height = hingeHeight;
+        mBinding.hingeSpacer.setLayoutParams(spacerLp);
+        mBinding.hingeSpacer.setVisibility(hingeHeight > 0 ? View.VISIBLE : View.GONE);
+    }
+
+    private void dockRecyclerIntoBottom() {
+        ViewGroup parent = (ViewGroup) mBinding.recycler.getParent();
+        if (parent != mBinding.tabletopBottomSlot) {
+            if (parent != null) parent.removeView(mBinding.recycler);
+            mBinding.tabletopBottomSlot.addView(mBinding.recycler, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        noPadding(mBinding.recycler);
+        mBinding.channel.setTranslationX(0f);
+        mBinding.recycler.setVisibility(View.VISIBLE);
+        mBinding.group.setVisibility(View.VISIBLE);
+        mBinding.channel.setVisibility(View.VISIBLE);
+        updateTabletopRecyclerColumns();
+        setPosition();
+    }
+
+    private void updateTabletopRecyclerColumns() {
+        boolean hasEpg = mEpgDataAdapter != null && mEpgDataAdapter.getItemCount() > 0;
+        mBinding.epgData.setVisibility(hasEpg ? View.VISIBLE : View.GONE);
+        LinearLayoutCompat.LayoutParams gLp = new LinearLayoutCompat.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, hasEpg ? 0.28f : 0.36f);
+        LinearLayoutCompat.LayoutParams cLp = new LinearLayoutCompat.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, hasEpg ? 0.42f : 0.64f);
+        LinearLayoutCompat.LayoutParams eLp = new LinearLayoutCompat.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.30f);
+        mBinding.group.setLayoutParams(gLp);
+        mBinding.channel.setLayoutParams(cLp);
+        mBinding.epgData.setLayoutParams(eLp);
+    }
+
+    private void exitTabletopMode() {
+        tabletopMode = false;
+        mBinding.hingeSpacer.setVisibility(View.GONE);
+        mBinding.tabletop.getRoot().setVisibility(View.GONE);
+        mBinding.tabletopBottomSlot.setVisibility(View.GONE);
+        mBinding.video.setLayoutParams(new LinearLayoutCompat.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        ViewGroup parent = (ViewGroup) mBinding.recycler.getParent();
+        if (parent != mBinding.liveOuter) {
+            if (parent != null) parent.removeView(mBinding.recycler);
+            mBinding.liveOuter.addView(mBinding.recycler, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        mBinding.channel.setTranslationX(-ResUtil.dp2px(this, 16));
+        mBinding.group.setLayoutParams(new LinearLayoutCompat.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT));
+        mBinding.channel.setLayoutParams(new LinearLayoutCompat.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT));
+        mBinding.epgData.setLayoutParams(new LinearLayoutCompat.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT));
+        mBinding.recycler.setVisibility(View.GONE);
+        setPadding(mBinding.recycler, true);
+        if (getHome() != null) setWidth(getHome());
+        if (mGroup != null) setWidth(mGroup);
     }
 
     @Override
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         Util.hideSystemUI(this);
+        mFoldableHelper.refresh();
+        if (tabletopMode) {
+            mBinding.liveRoot.post(() -> applyTabletopBounds(mFoldState));
+        }
     }
 
     @Override
@@ -1103,12 +1245,14 @@ public class LiveActivity extends PlaybackActivity implements CustomKeyDown.List
     @Override
     protected void onStart() {
         super.onStart();
+        mFoldableHelper.start();
         setAudioOnly(false);
         setStop(false);
     }
 
     @Override
     protected void onStop() {
+        mFoldableHelper.stop();
         super.onStop();
         if (!isAudioOnly()) setStop(true);
     }
@@ -1119,7 +1263,7 @@ public class LiveActivity extends PlaybackActivity implements CustomKeyDown.List
             hideControl();
         } else if (isVisible(mBinding.widget.info)) {
             hideInfo();
-        } else if (isVisible(mBinding.recycler)) {
+        } else if (!tabletopMode && isVisible(mBinding.recycler)) {
             hideUI();
         } else if (!isLock()) {
             if (isTaskRoot()) startActivity(new Intent(this, HomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));

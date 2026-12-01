@@ -95,24 +95,24 @@
 
         <activity
             android:name=".ui.activity.SearchActivity"
-            android:configChanges="screenSize|smallestScreenSize|screenLayout"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
             android:windowSoftInputMode="adjustPan" />
 
         <activity
             android:name=".ui.activity.FileActivity"
-            android:configChanges="screenSize|smallestScreenSize|screenLayout" />
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation" />
 
         <activity
             android:name=".ui.activity.FolderActivity"
-            android:configChanges="screenSize|smallestScreenSize|screenLayout" />
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation" />
 
         <activity
             android:name=".ui.activity.HistoryActivity"
-            android:configChanges="screenSize|smallestScreenSize|screenLayout" />
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation" />
 
         <activity
             android:name=".ui.activity.KeepActivity"
-            android:configChanges="screenSize|smallestScreenSize|screenLayout" />
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation" />
 
         <activity
             android:name=".ui.activity.LiveActivity"
@@ -120,12 +120,12 @@
             android:exported="true"
             android:launchMode="singleTop"
             android:parentActivityName=".ui.activity.HomeActivity"
-            android:screenOrientation="sensorLandscape"
+            android:screenOrientation="fullUser"
             android:supportsPictureInPicture="true" />
 
         <activity
             android:name=".ui.activity.ScanActivity"
-            android:configChanges="screenSize|smallestScreenSize|screenLayout" />
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation" />
 
         <activity
             android:name=".ui.activity.VideoActivity"

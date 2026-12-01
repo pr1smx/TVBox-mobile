@@ -44,7 +44,7 @@ public class ResUtil {
             return getDisplayMetrics(context).widthPixels;
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             Rect rect = windowManager.getCurrentWindowMetrics().getBounds();
-            return isLand(context) ? Math.max(rect.width(), rect.height()) : Math.min(rect.width(), rect.height());
+            return rect.width();
         } else {
             DisplayMetrics displayMetrics = new DisplayMetrics();
             windowManager.getDefaultDisplay().getMetrics(displayMetrics);
@@ -62,7 +62,7 @@ public class ResUtil {
             return getDisplayMetrics(context).heightPixels;
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             Rect rect = windowManager.getCurrentWindowMetrics().getBounds();
-            return isLand(context) ? Math.min(rect.width(), rect.height()) : Math.max(rect.width(), rect.height());
+            return rect.height();
         } else {
             DisplayMetrics displayMetrics = new DisplayMetrics();
             windowManager.getDefaultDisplay().getMetrics(displayMetrics);
@@ -91,7 +91,11 @@ public class ResUtil {
     }
 
     public static int dp2px(int dp) {
-        return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, dp, getDisplayMetrics());
+        return dp2px(App.get(), dp);
+    }
+
+    public static int dp2px(Context context, int dp) {
+        return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, dp, getDisplayMetrics(context));
     }
 
     public static String getString(@StringRes int resId) {

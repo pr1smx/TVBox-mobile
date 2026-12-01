@@ -1,7 +1,17 @@
 <resources xmlns:xliff="http://schemas.android.com/apk/res-auto">
 
     <!-- App -->
-    <string name="app_name">TV</string>
+    <string name="app_name">TV Fold</string>
+
+    <!-- Foldable Tabletop -->
+    <string name="tabletop_mode">Tabletop Mode</string>
+    <string name="tabletop_details">Episodes</string>
+    <string name="tabletop_touchpad">Touchpad</string>
+    <string name="tabletop_fullscreen">Fullscreen</string>
+    <string name="tabletop_rewind_10">-10s</string>
+    <string name="tabletop_forward_10">+10s</string>
+    <string name="tabletop_touchpad_hint">Slide horizontally to seek\nLeft edge: brightness · Right edge: volume\nDouble tap: play/pause · Long press: speed</string>
+    <string name="tabletop_live_channels">Channels</string>
 
     <!-- Live -->
     <string name="live_pass">Pass</string>

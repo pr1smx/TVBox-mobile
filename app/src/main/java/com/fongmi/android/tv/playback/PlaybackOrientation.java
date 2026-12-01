@@ -2,20 +2,13 @@ package com.fongmi.android.tv.playback;
 
 import android.content.Context;
 import android.content.pm.ActivityInfo;
-import android.content.res.Configuration;
-import android.view.Surface;
 
 import com.fongmi.android.tv.utils.ResUtil;
 
 public final class PlaybackOrientation {
 
     public static int getScreenOrientation(Context context) {
-        int rotation = ResUtil.getDisplay(context).getRotation();
-        int orientation = context.getResources().getConfiguration().orientation;
-        if (orientation == Configuration.ORIENTATION_PORTRAIT) return ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
-        if (orientation == Configuration.ORIENTATION_LANDSCAPE && rotation == Surface.ROTATION_90) return ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE;
-        if (orientation == Configuration.ORIENTATION_LANDSCAPE) return ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE;
-        return ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+        return ActivityInfo.SCREEN_ORIENTATION_LOCKED;
     }
 
     public static int getRotateOrientation(Context context) {
@@ -24,6 +17,11 @@ public final class PlaybackOrientation {
     }
 
     public static int getEnterFullscreenOrientation(boolean portraitVideo) {
+        return getEnterFullscreenOrientation(portraitVideo, false);
+    }
+
+    public static int getEnterFullscreenOrientation(boolean portraitVideo, boolean largeScreen) {
+        if (largeScreen) return ActivityInfo.SCREEN_ORIENTATION_FULL_USER;
         if (portraitVideo) return ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT;
         return ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
     }
@@ -49,7 +47,7 @@ public final class PlaybackOrientation {
     }
 
     public static int getLandAutoRotateOrientation() {
-        return ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE;
+        return ActivityInfo.SCREEN_ORIENTATION_FULL_USER;
     }
 
     public static int getPortraitVideoSizeOrientation() {
@@ -61,6 +59,7 @@ public final class PlaybackOrientation {
     }
 
     public static int getPlayerOrientation(Context context, boolean rotate) {
+        if (ResUtil.isPad(context)) return ActivityInfo.SCREEN_ORIENTATION_FULL_USER;
         if (rotate || !ResUtil.isLand(context)) return ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT;
         return ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
     }

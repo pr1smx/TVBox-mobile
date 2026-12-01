@@ -120,6 +120,11 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
 
     protected abstract PlayerSeekView getSeekView();
 
+    @Nullable
+    protected PlayerSeekView getSecondarySeekView() {
+        return null;
+    }
+
     protected abstract PlayerView getPlayerView();
 
     protected abstract String getPlaybackKey();
@@ -282,6 +287,8 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
         try {
             mController = mControllerFuture.get();
             getSeekView().setPlayer(mController);
+            PlayerSeekView secondary = getSecondarySeekView();
+            if (secondary != null) secondary.setPlayer(mController);
             mController.addListener(this);
             updateKeyIncrement();
         } catch (Exception ignored) {
@@ -289,7 +296,7 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
     }
 
     private void addSeekListener() {
-        getSeekView().getTimeBar().addListener(new TimeBar.OnScrubListener() {
+        TimeBar.OnScrubListener scrubListener = new TimeBar.OnScrubListener() {
             @Override
             public void onScrubStart(@NonNull TimeBar timeBar, long position) {
                 PlaybackActivity.this.setScrubbing(true);
@@ -304,7 +311,10 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
             public void onScrubStop(@NonNull TimeBar timeBar, long position, boolean canceled) {
                 PlaybackActivity.this.onScrubStop(canceled);
             }
-        });
+        };
+        getSeekView().getTimeBar().addListener(scrubListener);
+        PlayerSeekView secondary = getSecondarySeekView();
+        if (secondary != null) secondary.getTimeBar().addListener(scrubListener);
     }
 
     protected boolean isScrubbing() {
@@ -328,8 +338,9 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
     private void updateKeyIncrement() {
         long durationMs = mController == null ? C.TIME_UNSET : mController.getDuration();
         long incrementMs = getKeyTimeIncrementMs(durationMs);
-        TimeBar timeBar = getSeekView().getTimeBar();
-        timeBar.setKeyTimeIncrement(incrementMs);
+        getSeekView().getTimeBar().setKeyTimeIncrement(incrementMs);
+        PlayerSeekView secondary = getSecondarySeekView();
+        if (secondary != null) secondary.getTimeBar().setKeyTimeIncrement(incrementMs);
     }
 
     private long getKeyTimeIncrementMs(long durationMs) {
@@ -461,6 +472,8 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
         if (mControllerFuture != null) MediaController.releaseFuture(mControllerFuture);
         if (mController != null) mController.removeListener(this);
         if (mController != null) getSeekView().setPlayer(null);
+        PlayerSeekView secondary = getSecondarySeekView();
+        if (mController != null && secondary != null) secondary.setPlayer(null);
         mControllerFuture = null;
         mController = null;
     }

@@ -4,6 +4,7 @@ import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.drawable.Drawable;
@@ -16,11 +17,11 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
-import android.widget.RelativeLayout;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.appcompat.widget.LinearLayoutCompat;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.fragment.app.DialogFragment;
@@ -33,6 +34,7 @@ import androidx.media3.common.Player;
 import androidx.media3.common.VideoSize;
 import androidx.media3.ui.PlayerSeekView;
 import androidx.media3.ui.PlayerView;
+import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.transition.ChangeBounds;
 import androidx.transition.TransitionManager;
@@ -100,6 +102,7 @@ import com.fongmi.android.tv.ui.dialog.TrackDialog;
 import com.fongmi.android.tv.utils.Clock;
 import com.fongmi.android.tv.utils.FileChooser;
 import com.fongmi.android.tv.utils.FileUtil;
+import com.fongmi.android.tv.utils.FoldableHelper;
 import com.fongmi.android.tv.utils.ImgUtil;
 import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.PiP;
@@ -184,6 +187,13 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     private boolean fullscreen;
     private boolean useParse;
     private boolean rotate;
+    private FoldableHelper mFoldableHelper;
+    private FoldableHelper.FoldState mFoldState = FoldableHelper.FoldState.FLAT;
+    private boolean tabletopMode;
+    private boolean tabletopManualFullscreen;
+    private boolean resumeFullscreenAfterTabletop;
+    private boolean tabletopTouchpad;
+    private int statusBarHeight;
 
     public static void push(FragmentActivity activity, String text) {
         Uri uri = UrlUtil.uri(text);
@@ -279,7 +289,9 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     private void setScale(int scale) {
         mVod.setScale(scale);
         mBinding.player.setResizeMode(scale);
-        mBinding.control.action.scale.setText(ResUtil.getStringArray(R.array.select_scale)[scale]);
+        String scaleText = ResUtil.getStringArray(R.array.select_scale)[scale];
+        mBinding.control.action.scale.setText(scaleText);
+        mBinding.tabletop.tabletopScale.setText(scaleText);
     }
 
     @Override
@@ -292,11 +304,11 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     }
 
     private boolean isLand() {
-        return mBinding.getRoot().getTag().equals("land");
+        return FoldableHelper.isLargeScreen(this);
     }
 
     private boolean isPort() {
-        return mBinding.getRoot().getTag().equals("port");
+        return !FoldableHelper.isLargeScreen(this);
     }
 
     @Override
@@ -317,6 +329,12 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     @Override
     protected PlayerSeekView getSeekView() {
         return mBinding.control.seek;
+    }
+
+    @Nullable
+    @Override
+    protected PlayerSeekView getSecondarySeekView() {
+        return mBinding.tabletop.tabletopSeek;
     }
 
     @Override
@@ -356,12 +374,15 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         mR3 = this::setOrient;
         mR4 = this::showEmpty;
         mPiP = new PiP();
+        mFoldableHelper = new FoldableHelper(this, this::onFoldStateChanged);
         checkDanmakuImg();
         setRecyclerView();
+        updateQuickSpanCount();
         setVideoView();
         setViewModel();
         showProgress();
         setAnimator();
+        updateTabletopTab();
         checkId();
     }
 
@@ -413,14 +434,71 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         mBinding.control.action.ending.setOnLongClickListener(view -> onEndingReset());
         mBinding.control.action.opening.setOnLongClickListener(view -> onOpeningReset());
         mBinding.video.setOnTouchListener((view, event) -> mKeyDown.onTouchEvent(event));
+        mBinding.tabletopTouchpad.setOnTouchListener((view, event) -> mKeyDown.onTouchEvent(event));
         mBinding.control.action.getRoot().setOnTouchListener(this::onActionTouch);
         mBinding.swipeLayout.setOnRefreshListener(this::onSwipeRefresh);
+        initTabletopEvents();
+    }
+
+    private void initTabletopEvents() {
+        mBinding.tabletop.tabDetails.setOnClickListener(v -> {
+            tabletopTouchpad = false;
+            updateTabletopTab();
+        });
+        mBinding.tabletop.tabTouchpad.setOnClickListener(v -> {
+            tabletopTouchpad = true;
+            updateTabletopTab();
+        });
+        mBinding.tabletop.tabletopFull.setOnClickListener(v -> {
+            tabletopManualFullscreen = true;
+            resumeFullscreenAfterTabletop = false;
+            enterFullscreen();
+        });
+        mBinding.tabletop.tabletopPlay.setOnClickListener(v -> checkPlay());
+        mBinding.tabletop.tabletopPrev.setOnClickListener(v -> checkPrev());
+        mBinding.tabletop.tabletopNext.setOnClickListener(v -> checkNext());
+        mBinding.tabletop.tabletopRewind.setOnClickListener(v -> seekTo(-10_000L));
+        mBinding.tabletop.tabletopForward.setOnClickListener(v -> seekTo(10_000L));
+        mBinding.tabletop.tabletopEpisodes.setOnClickListener(v -> onEpisodes());
+        mBinding.tabletop.tabletopSpeed.setOnClickListener(v -> onSpeed());
+        mBinding.tabletop.tabletopSpeed.setOnLongClickListener(v -> onSpeedLong());
+        mBinding.tabletop.tabletopScale.setOnClickListener(v -> onScale());
+        mBinding.tabletop.tabletopDanmaku.setOnClickListener(v -> onDanmakuShow());
+        mBinding.tabletop.tabletopDanmaku.setOnLongClickListener(v -> {
+            onDanmaku();
+            return true;
+        });
+        mBinding.tabletop.tabletopText.setOnClickListener(this::onTrack);
+        mBinding.tabletop.tabletopAudio.setOnClickListener(this::onTrack);
+        mBinding.tabletop.tabletopDecode.setOnClickListener(v -> onDecode());
+        mBinding.tabletop.tabletopKeep.setOnClickListener(v -> onKeep());
+        mBinding.tabletop.tabletopRefresh.setOnClickListener(v -> onReset());
+        mBinding.tabletop.tabletopSetting.setOnClickListener(v -> onSetting());
+    }
+
+    private void updateQuickSpanCount() {
+        if (mBinding.quick.getLayoutManager() instanceof GridLayoutManager glm) {
+            int widthDp = getResources().getConfiguration().screenWidthDp;
+            glm.setSpanCount(widthDp >= 560 ? 4 : 2);
+        }
+    }
+
+    private void updateTabletopTab() {
+        mBinding.tabletop.tabDetails.setSelected(!tabletopTouchpad);
+        mBinding.tabletop.tabTouchpad.setSelected(tabletopTouchpad);
+        if (tabletopMode) {
+            mBinding.detailContainer.setVisibility(tabletopTouchpad ? View.GONE : View.VISIBLE);
+            mBinding.tabletopTouchpad.setVisibility(tabletopTouchpad ? View.VISIBLE : View.GONE);
+        } else {
+            mBinding.detailContainer.setVisibility(View.VISIBLE);
+            mBinding.tabletopTouchpad.setVisibility(View.GONE);
+        }
     }
 
     private WindowInsetsCompat setStatusBar(WindowInsetsCompat insets) {
-        int top = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top;
+        statusBarHeight = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top;
         ViewGroup.LayoutParams lp = mBinding.statusBar.getLayoutParams();
-        lp.height = top;
+        lp.height = (isFullscreen() || tabletopMode) ? 0 : statusBarHeight;
         mBinding.statusBar.setLayoutParams(lp);
         return insets;
     }
@@ -449,17 +527,42 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
 
     private void setVideoView(boolean isInPictureInPictureMode) {
         if (isInPictureInPictureMode) {
-            mBinding.video.setLayoutParams(new RelativeLayout.LayoutParams(RelativeLayout.LayoutParams.MATCH_PARENT, RelativeLayout.LayoutParams.MATCH_PARENT));
+            if (mAnimator.isRunning()) mAnimator.cancel();
+            mBinding.statusBar.setVisibility(View.GONE);
+            mBinding.hingeSpacer.setVisibility(View.GONE);
+            mBinding.videoShadow.setVisibility(View.GONE);
+            mBinding.tabletop.getRoot().setVisibility(View.GONE);
+            mBinding.bottomContent.setVisibility(View.GONE);
+            mBinding.video.setLayoutParams(new LinearLayoutCompat.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        } else if (mFoldState.isTabletop() && !tabletopManualFullscreen) {
+            enterTabletopMode(mFoldState);
         } else {
+            restoreNormalChrome();
             mBinding.video.setLayoutParams(mFrameParams);
+            mBinding.mainLayout.post(this::changeHeight);
         }
+    }
+
+    private void restoreNormalChrome() {
+        tabletopMode = false;
+        ViewGroup.LayoutParams sbp = mBinding.statusBar.getLayoutParams();
+        sbp.height = statusBarHeight;
+        mBinding.statusBar.setLayoutParams(sbp);
+        mBinding.statusBar.setVisibility(View.VISIBLE);
+        mBinding.hingeSpacer.setVisibility(View.GONE);
+        mBinding.videoShadow.setVisibility(View.VISIBLE);
+        mBinding.tabletop.getRoot().setVisibility(View.GONE);
+        mBinding.bottomContent.setVisibility(View.VISIBLE);
+        mBinding.detailContainer.setVisibility(View.VISIBLE);
+        mBinding.tabletopTouchpad.setVisibility(View.GONE);
+        mBinding.offlineButton.setVisibility(View.VISIBLE);
     }
 
     private void setAnimator() {
         mAnimator = new ValueAnimator();
         mAnimator.setInterpolator(new DecelerateInterpolator());
         mAnimator.addUpdateListener(animation -> {
-            if (isLand() || isFullscreen() || isInPictureInPictureMode()) return;
+            if (isFullscreen() || tabletopMode || isInPictureInPictureMode()) return;
             mFrameParams.height = (int) animation.getAnimatedValue();
             mBinding.video.setLayoutParams(mFrameParams);
         });
@@ -467,6 +570,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
 
     private void setPlaybackMode() {
         PlaybackAction.setPlaybackMode(player(), mBinding.control.action.player, mBinding.control.action.decode);
+        mBinding.tabletop.tabletopDecode.setText(mBinding.control.action.decode.getText());
     }
 
     private void setViewModel() {
@@ -772,6 +876,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         if (service() != null && isOwner()) player().setMetadata(metadata);
         mBinding.control.title.setText(metadata.displayTitle);
         mBinding.control.title.setSelected(true);
+        mBinding.tabletop.tabletopTitle.setText(TextUtils.isEmpty(metadata.displayTitle) ? getVodName() : metadata.displayTitle);
     }
 
     @Override
@@ -834,7 +939,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     }
 
     private void checkLand() {
-        if (isPort() && ResUtil.isLand(this)) enterFullscreen();
+        if (isPort() && ResUtil.isLand(this) && !tabletopMode) enterFullscreen();
     }
 
     private void showEmpty() {
@@ -907,10 +1012,14 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     }
 
     private void setEpisodeAdapter(List<Episode> items) {
-        mBinding.control.action.episodes.setVisibility(items.size() < 2 ? View.GONE : View.VISIBLE);
-        mBinding.control.next.setVisibility(items.size() < 2 ? View.GONE : View.VISIBLE);
-        mBinding.control.prev.setVisibility(items.size() < 2 ? View.GONE : View.VISIBLE);
-        mBinding.reverse.setVisibility(items.size() < 2 ? View.GONE : View.VISIBLE);
+        int multiVis = items.size() < 2 ? View.GONE : View.VISIBLE;
+        mBinding.control.action.episodes.setVisibility(multiVis);
+        mBinding.control.next.setVisibility(multiVis);
+        mBinding.control.prev.setVisibility(multiVis);
+        mBinding.tabletop.tabletopEpisodes.setVisibility(multiVis);
+        mBinding.tabletop.tabletopNext.setVisibility(multiVis);
+        mBinding.tabletop.tabletopPrev.setVisibility(multiVis);
+        mBinding.reverse.setVisibility(multiVis);
         mBinding.episode.setVisibility(items.isEmpty() ? View.GONE : View.VISIBLE);
         mBinding.more.setVisibility(items.size() < 10 ? View.GONE : View.VISIBLE);
         mEpisodeAdapter.addAll(items);
@@ -1152,17 +1261,24 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     }
 
     private boolean shouldEnterFullscreen(Episode item) {
-        boolean enter = !isFullscreen() && item.isSelected();
+        boolean enter = !isFullscreen() && !tabletopMode && item.isSelected();
         if (enter) enterFullscreen();
         return enter;
     }
 
     private void enterFullscreen() {
         if (isFullscreen()) return;
+        if (mAnimator.isRunning()) mAnimator.cancel();
+        tabletopMode = false;
         setFullscreen(true);
         if (isLand() && !player().isPortrait()) setTransition();
-        mBinding.video.setLayoutParams(new RelativeLayout.LayoutParams(RelativeLayout.LayoutParams.MATCH_PARENT, RelativeLayout.LayoutParams.MATCH_PARENT));
-        setRequestedOrientation(PlaybackOrientation.getEnterFullscreenOrientation(player().isPortrait()));
+        mBinding.statusBar.setVisibility(View.GONE);
+        mBinding.hingeSpacer.setVisibility(View.GONE);
+        mBinding.videoShadow.setVisibility(View.GONE);
+        mBinding.tabletop.getRoot().setVisibility(View.GONE);
+        mBinding.bottomContent.setVisibility(View.GONE);
+        mBinding.video.setLayoutParams(new LinearLayoutCompat.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setRequestedOrientation(PlaybackOrientation.getEnterFullscreenOrientation(player().isPortrait(), FoldableHelper.isLargeScreen(this)));
         mBinding.control.title.setVisibility(View.VISIBLE);
         setRotate(player().isPortrait());
         mKeyDown.resetScale();
@@ -1172,16 +1288,100 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
 
     private void exitFullscreen() {
         if (!isFullscreen()) return;
+        tabletopManualFullscreen = false;
+        resumeFullscreenAfterTabletop = false;
         setFullscreen(false);
         if (isLand() && !player().isPortrait()) setTransition();
-        setRequestedOrientation(PlaybackOrientation.getExitFullscreenOrientation(isPort()));
-        mBinding.episode.postDelayed(() -> mBinding.episode.scrollToPosition(mEpisodeAdapter.getPosition()), 100);
         mBinding.control.title.setVisibility(View.INVISIBLE);
-        mBinding.video.setLayoutParams(mFrameParams);
         mKeyDown.resetScale();
-        App.post(mR3, 2000);
         setRotate(false);
         hideControl();
+        if (mFoldState.isTabletop()) {
+            enterTabletopMode(mFoldState);
+            return;
+        }
+        setRequestedOrientation(PlaybackOrientation.getExitFullscreenOrientation(isPort()));
+        mBinding.episode.postDelayed(() -> mBinding.episode.scrollToPosition(mEpisodeAdapter.getPosition()), 100);
+        restoreNormalChrome();
+        mBinding.video.setLayoutParams(mFrameParams);
+        mBinding.mainLayout.post(this::changeHeight);
+        App.post(mR3, 2000);
+    }
+
+    private void onFoldStateChanged(@NonNull FoldableHelper.FoldState state) {
+        mFoldState = state;
+        if (!state.isTabletop()) tabletopManualFullscreen = false;
+        if (isInPictureInPictureMode()) return;
+        if (state.isTabletop() && !tabletopManualFullscreen) {
+            if (isFullscreen()) {
+                resumeFullscreenAfterTabletop = true;
+                setFullscreen(false);
+                mBinding.control.title.setVisibility(View.INVISIBLE);
+                setRotate(false);
+            }
+            enterTabletopMode(state);
+        } else if (tabletopMode && !state.isTabletop()) {
+            exitTabletopMode();
+        }
+    }
+
+    private void enterTabletopMode(@NonNull FoldableHelper.FoldState state) {
+        if (mAnimator.isRunning()) mAnimator.cancel();
+        tabletopMode = true;
+        Util.hideSystemUI(this);
+        setTransition();
+        mBinding.statusBar.setVisibility(View.GONE);
+        mBinding.videoShadow.setVisibility(View.GONE);
+        mBinding.tabletop.getRoot().setVisibility(View.VISIBLE);
+        mBinding.bottomContent.setVisibility(View.VISIBLE);
+        mBinding.offlineButton.setVisibility(View.GONE);
+        if (TextUtils.isEmpty(mBinding.tabletop.tabletopTitle.getText())) {
+            mBinding.tabletop.tabletopTitle.setText(getVodName());
+        }
+        updateTabletopTab();
+        syncTabletopControls();
+        applyTabletopBounds(state);
+        mBinding.mainLayout.post(() -> applyTabletopBounds(mFoldState));
+        if (!isLock()) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_USER);
+        hideControl();
+    }
+
+    private void applyTabletopBounds(@NonNull FoldableHelper.FoldState state) {
+        if (!tabletopMode || !state.isTabletop()) return;
+        int topHeight = state.getTopHeight(mBinding.mainLayout);
+        int hingeHeight = state.getHingeHeight();
+        LinearLayoutCompat.LayoutParams videoLp = new LinearLayoutCompat.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, topHeight);
+        mBinding.video.setLayoutParams(videoLp);
+        ViewGroup.LayoutParams spacerLp = mBinding.hingeSpacer.getLayoutParams();
+        spacerLp.height = hingeHeight;
+        mBinding.hingeSpacer.setLayoutParams(spacerLp);
+        mBinding.hingeSpacer.setVisibility(hingeHeight > 0 ? View.VISIBLE : View.GONE);
+    }
+
+    private void exitTabletopMode() {
+        tabletopMode = false;
+        boolean shouldResumeFull = resumeFullscreenAfterTabletop;
+        resumeFullscreenAfterTabletop = false;
+        if (shouldResumeFull) {
+            enterFullscreen();
+            return;
+        }
+        Util.toggleFullscreen(this, false);
+        setTransition();
+        restoreNormalChrome();
+        mBinding.video.setLayoutParams(mFrameParams);
+        mBinding.mainLayout.post(this::changeHeight);
+        setOrient();
+    }
+
+    private void syncTabletopControls() {
+        if (service() != null && isOwner()) {
+            updatePlayControl(player().isPlaying());
+        }
+        checkKeepImg();
+        checkDanmakuImg();
+        mBinding.tabletop.tabletopDecode.setText(mBinding.control.action.decode.getText());
+        mBinding.tabletop.tabletopScale.setText(mBinding.control.action.scale.getText());
     }
 
     private void setTransition() {
@@ -1308,7 +1508,9 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     }
 
     private void checkKeepImg() {
-        mBinding.control.keep.setImageResource(Keep.find(getHistoryKey()) == null ? R.drawable.ic_control_keep_off : R.drawable.ic_control_keep_on);
+        boolean kept = Keep.find(getHistoryKey()) != null;
+        mBinding.control.keep.setImageResource(kept ? R.drawable.ic_control_keep_on : R.drawable.ic_control_keep_off);
+        mBinding.tabletop.tabletopKeep.setSelected(kept);
     }
 
     private void checkLockImg() {
@@ -1316,7 +1518,9 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     }
 
     private void checkDanmakuImg() {
-        mBinding.control.danmaku.setImageResource(DanmakuSetting.isShow() ? R.drawable.ic_control_danmaku_on : R.drawable.ic_control_danmaku_off);
+        boolean show = DanmakuSetting.isShow();
+        mBinding.control.danmaku.setImageResource(show ? R.drawable.ic_control_danmaku_on : R.drawable.ic_control_danmaku_off);
+        mBinding.tabletop.tabletopDanmaku.setSelected(show);
     }
 
     private void createKeep() {
@@ -1434,7 +1638,9 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     }
 
     private void updatePlayControl(boolean isPlaying) {
-        mBinding.control.play.setImageResource(isPlaying ? androidx.media3.ui.R.drawable.exo_icon_pause : androidx.media3.ui.R.drawable.exo_icon_play);
+        int res = isPlaying ? androidx.media3.ui.R.drawable.exo_icon_pause : androidx.media3.ui.R.drawable.exo_icon_play;
+        mBinding.control.play.setImageResource(res);
+        mBinding.tabletop.tabletopPlay.setImageResource(res);
         mPiP.update(this, isPlaying);
     }
 
@@ -1475,6 +1681,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     }
 
     private void checkOrientation() {
+        if (FoldableHelper.isLargeScreen(this) || tabletopMode) return;
         if (isFullscreen() && !isRotate() && player().isPortrait()) {
             setRequestedOrientation(PlaybackOrientation.getPortraitVideoSizeOrientation());
             setRotate(true);
@@ -1485,24 +1692,31 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     }
 
     private void changeHeight() {
-        if (isLand() || isFullscreen() || isInPictureInPictureMode()) return;
-        int videoWidth = player().getVideoWidth();
-        int videoHeight = player().getVideoHeight();
-        if (videoWidth == 0 || videoHeight == 0) return;
-        int viewWidth = ResUtil.getScreenWidth();
-        int minHeight = ResUtil.dp2px(150);
-        int maxHeight = ResUtil.getScreenHeight() / 2;
-        int calculated = (int) (viewWidth * ((float) videoHeight / videoWidth));
+        if (isFullscreen() || tabletopMode || isInPictureInPictureMode()) return;
+        int viewWidth = mBinding.mainLayout.getWidth();
+        if (viewWidth <= 0) viewWidth = ResUtil.getScreenWidth(this);
+        int screenHeight = mBinding.mainLayout.getHeight();
+        if (screenHeight <= 0) screenHeight = ResUtil.getScreenHeight(this);
+        int minHeight = ResUtil.dp2px(this, FoldableHelper.isLargeScreen(this) ? 220 : 150);
+        int maxHeight = (int) (screenHeight * (FoldableHelper.isLargeScreen(this) ? 0.48f : 0.50f));
+        int videoWidth = service() != null && isOwner() ? player().getVideoWidth() : 0;
+        int videoHeight = service() != null && isOwner() ? player().getVideoHeight() : 0;
+        int calculated = (videoWidth > 0 && videoHeight > 0)
+                ? (int) (viewWidth * ((float) videoHeight / videoWidth))
+                : (int) (viewWidth * 9f / 16f);
         int finalHeight = Math.clamp(calculated, minHeight, Math.max(minHeight, maxHeight));
         if (finalHeight == mBinding.video.getHeight()) return;
         if (mAnimator.isRunning()) mAnimator.cancel();
-        mAnimator.setIntValues(mBinding.video.getHeight(), finalHeight);
-        mAnimator.setDuration(300);
+        int startHeight = mBinding.video.getHeight() > 0 ? mBinding.video.getHeight() : mFrameParams.height;
+        mAnimator.setIntValues(startHeight, finalHeight);
+        mAnimator.setDuration(260);
         mAnimator.start();
     }
 
     private void setTrackVisible() {
         PlaybackAction.setTracks(player(), mBinding.control.action.text, mBinding.control.action.audio, mBinding.control.action.video);
+        mBinding.tabletop.tabletopText.setVisibility(mBinding.control.action.text.getVisibility());
+        mBinding.tabletop.tabletopAudio.setVisibility(mBinding.control.action.audio.getVisibility());
     }
 
     private void setMediaOptionVisible() {
@@ -1634,10 +1848,10 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     @Override
     public void onDoubleTap() {
         if (isLock()) return;
-        if (!isFullscreen()) {
+        if (!isFullscreen() && !tabletopMode) {
             enterFullscreen();
         } else if (player().isPlaying()) {
-            showControl();
+            if (!tabletopMode) showControl();
             onPaused();
         } else {
             hideControl();
@@ -1691,20 +1905,30 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     @Override
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        if (isAutoRotate() && isPort() && newConfig.orientation == Configuration.ORIENTATION_PORTRAIT && !isRotate() && !isLock()) exitFullscreen();
-        if (isAutoRotate() && isPort() && newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE) enterFullscreen();
+        updateQuickSpanCount();
+        mFoldableHelper.refresh();
+        if (tabletopMode) {
+            Util.hideSystemUI(this);
+            mBinding.mainLayout.post(() -> applyTabletopBounds(mFoldState));
+            return;
+        }
+        boolean narrowPhone = !FoldableHelper.isLargeScreen(this);
+        if (isAutoRotate() && narrowPhone && newConfig.orientation == Configuration.ORIENTATION_PORTRAIT && !isRotate() && !isLock()) exitFullscreen();
+        if (isAutoRotate() && narrowPhone && newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE) enterFullscreen();
         if (isFullscreen()) Util.hideSystemUI(this);
+        else mBinding.mainLayout.post(this::changeHeight);
     }
 
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (isFullscreen() && hasFocus && !Util.isFullscreen(this)) Util.hideSystemUI(this);
+        if ((isFullscreen() || tabletopMode) && hasFocus && !Util.isFullscreen(this)) Util.hideSystemUI(this);
     }
 
     @Override
     protected void onStart() {
         super.onStart();
+        mFoldableHelper.start();
         mClock.stop().start();
         setAudioOnly(false);
         setStop(false);
@@ -1712,6 +1936,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
 
     @Override
     protected void onStop() {
+        mFoldableHelper.stop();
         super.onStop();
         saveHistory(false);
         if (PlayerSetting.isBackgroundOff()) mClock.stop();
@@ -1722,6 +1947,9 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     protected void onBackInvoked() {
         if (isVisible(mBinding.control.getRoot())) {
             hideControl();
+        } else if (tabletopMode && tabletopTouchpad) {
+            tabletopTouchpad = false;
+            updateTabletopTab();
         } else if (isFullscreen() && !isLock()) {
             exitFullscreen();
         } else if (!isLock()) {

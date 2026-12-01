@@ -15,9 +15,12 @@ public class Product {
     }
 
     public static int getColumn(Context context) {
-        int count = ResUtil.isLand(context) ? 7 : 5;
-        count = count + (ResUtil.isPad() ? 1 : 0);
-        return Math.abs(PlayerSetting.getSize() - count);
+        int widthDp = context.getResources().getConfiguration().screenWidthDp;
+        int count;
+        if (widthDp >= 840) count = 7;
+        else if (widthDp >= 600) count = 6;
+        else count = ResUtil.isLand(context) ? 6 : 5;
+        return Math.max(2, Math.abs(PlayerSetting.getSize() - count));
     }
 
     public static int getColumn(Context context, Style style) {

@@ -22,8 +22,9 @@ import java.io.File;
 
 public class Updater implements Download.Callback, UpdateListener {
 
-    private final Download download;
+    private Download download;
     private UpdateDialog dialog;
+    private boolean forced;
 
     private Updater() {
         this.download = Download.create(getApk(), getFile());
@@ -42,10 +43,12 @@ public class Updater implements Download.Callback, UpdateListener {
     }
 
     private String getApk() {
-        return Github.getApk(BuildConfig.FLAVOR + "-" + (android.os.Process.is64Bit() ? "arm64_v8a" : "armeabi_v7a"));
+        String abi = android.os.Process.is64Bit() ? "arm64_v8a" : "armeabi_v7a";
+        return Github.getApk(BuildConfig.FLAVOR, abi);
     }
 
     public Updater force() {
+        forced = true;
         Notify.show(R.string.update_check);
         Setting.putUpdate(true);
         return this;
@@ -61,11 +64,17 @@ public class Updater implements Download.Callback, UpdateListener {
             JSONObject object = new JSONObject(OkHttp.string(getJson()));
             String name = object.optString("name");
             String desc = object.optString("desc");
+            String apkUrl = object.optString("apk");
             int code = object.optInt("code");
-            if (code <= BuildConfig.VERSION_CODE) return;
+            if (!apkUrl.isEmpty()) this.download = Download.create(apkUrl, getFile());
+            if (code <= BuildConfig.VERSION_CODE) {
+                if (forced) App.post(() -> Notify.show("已是最新版本 (" + BuildConfig.VERSION_NAME + ")"));
+                return;
+            }
             App.post(() -> show(activity, name, desc));
         } catch (Exception e) {
             e.printStackTrace();
+            if (forced) App.post(() -> Notify.show("检查更新失败: " + e.getMessage()));
         }
     }
 

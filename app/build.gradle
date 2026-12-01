@@ -16,11 +16,11 @@ android {
     compileSdk libs.versions.compileSdk.get().toInteger()
 
     defaultConfig {
-        applicationId "com.fongmi.android.tv"
+        applicationId "com.fongmi.android.tv.fold"
         minSdk libs.versions.minSdk.get().toInteger()
         targetSdk libs.versions.targetSdk.get().toInteger()
-        versionCode 564
-        versionName "1.0.2"
+        versionCode 565
+        versionName "1.0.2-fold"
         ndk { abiFilters rootProject.ext.targetAbi }
         javaCompileOptions {
             annotationProcessorOptions {
@@ -114,6 +114,8 @@ dependencies {
     implementation libs.splashscreen
     implementation libs.swiperefreshlayout
     implementation libs.viewpager2
+    implementation libs.window
+    implementation libs.window.java
     implementation libs.android.gif.drawable
     implementation libs.bundles.glide
     implementation libs.bundles.jupnp

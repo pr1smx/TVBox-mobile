@@ -9,3 +9,6 @@ lib-*.aar
 /Release
 /docs
 TVBox-media
+
+hs_err_*.log
+replay_pid*.log

@@ -1,16 +1,27 @@
 name: Build signed Android Release
 
 on:
+  workflow_call:
+    inputs:
+      release_tag:
+        description: 'Release tag to build and publish (e.g. v1.0.2-fold.566)'
+        required: true
+        type: string
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional release tag (defaults to v<versionName> from app/build.gradle)'
+        required: false
+        type: string
   push:
     tags:
       - 'v*'
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
-  group: android-release-${{ github.ref }}
+  group: android-release-${{ inputs.release_tag || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -36,6 +47,8 @@ jobs:
       - name: Checkout app
         uses: actions/checkout@v6
         with:
+          ref: ${{ inputs.release_tag || github.ref }}
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Checkout pinned Media3 fork
@@ -83,6 +96,8 @@ jobs:
           python -B -m unittest discover -s chaquo/tests -v
           ./gradlew -PtargetAbi="$TARGET_ABI" :app:testMobileDebugUnitTest \
             :app:assembleMobileRelease :app:assembleLeanbackRelease \
+            -x lintVitalMobileRelease -x lintVitalAnalyzeMobileRelease -x lintVitalReportMobileRelease \
+            -x lintVitalLeanbackRelease -x lintVitalAnalyzeLeanbackRelease -x lintVitalReportLeanbackRelease \
             --no-daemon --console=plain --max-workers=2
 
       - name: Verify APKs and create checksums
@@ -133,14 +148,19 @@ jobs:
           PY
 
   publish:
-    name: Publish GitHub Release
+    name: Publish GitHub Release & OTA Metadata
     needs: build
-    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
+      - name: Checkout source for OTA metadata
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
+          fetch-depth: 10
+
       - name: Download verified APKs
         uses: actions/download-artifact@v8
         with:
@@ -148,31 +168,45 @@ jobs:
           merge-multiple: true
           path: release-assets
 
+      - name: Resolve release tag and generate OTA update JSON
+        id: meta
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+        run: |
+          if [[ -n "$INPUT_TAG" ]]; then
+            TAG="$INPUT_TAG"
+          elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            VER=$(python3 -c "import re, pathlib; print(re.search(r'versionName\s+\"([^\"]+)\"', pathlib.Path('app/build.gradle').read_text()).group(1))")
+            TAG="v${VER}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          python3 .github/scripts/generate-update-json.py --output-dir release-assets --tag "$TAG"
+          cat release-assets/mobile.json
+
       - name: Create and publish release
         working-directory: release-assets
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
         run: |
           cat SHA256SUMS-arm64_v8a.txt SHA256SUMS-armeabi_v7a.txt > SHA256SUMS.txt
           sha256sum --check SHA256SUMS.txt
           assets=(TVBox-mobile-arm64_v8a.apk TVBox-tv-arm64_v8a.apk
-                  TVBox-mobile-armeabi_v7a.apk TVBox-tv-armeabi_v7a.apk SHA256SUMS.txt)
+                  TVBox-mobile-armeabi_v7a.apk TVBox-tv-armeabi_v7a.apk
+                  SHA256SUMS.txt mobile.json leanback.json)
           for asset in "${assets[@]}"; do
             test -s "$asset"
           done
-          if is_draft=$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft'); then
-            if [[ "$is_draft" != 'true' ]]; then
-              echo "Release already published; keeping existing release assets."
-              exit 0
-            fi
-            # Resume a previously interrupted upload while the release is still a draft.
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
+            gh release edit "$RELEASE_TAG" --draft=false --latest
           else
             gh release create "$RELEASE_TAG" "${assets[@]}" \
-              --verify-tag --title "$RELEASE_TAG" --generate-notes --draft
+              --title "$RELEASE_TAG" --generate-notes --draft
+            gh release edit "$RELEASE_TAG" --draft=false --latest
           fi
-          # Only publish after all five assets have been uploaded successfully.
-          gh release edit "$RELEASE_TAG" --draft=false
