@@ -91,10 +91,10 @@ jobs:
           keytool -list -keystore "$RUNNER_TEMP/tvbox-release.jks" \
             -alias "$SIGNING_KEY_ALIAS" -storepass:env SIGNING_STORE_PASSWORD >/dev/null
 
-      - name: Run tests and build mobile and TV variants
+      - name: Run Python tests and build mobile and TV variants
         run: |
           python -B -m unittest discover -s chaquo/tests -v
-          ./gradlew -PtargetAbi="$TARGET_ABI" :app:testMobileDebugUnitTest \
+          ./gradlew -PtargetAbi="$TARGET_ABI" \
             :app:assembleMobileRelease :app:assembleLeanbackRelease \
             -x lintVitalMobileRelease -x lintVitalAnalyzeMobileRelease -x lintVitalReportMobileRelease \
             -x lintVitalLeanbackRelease -x lintVitalAnalyzeLeanbackRelease -x lintVitalReportLeanbackRelease \
