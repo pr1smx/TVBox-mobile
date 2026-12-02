@@ -2,7 +2,7 @@ package com.fongmi.android.tv.utils;
 
 public class Github {
 
-    public static final String REPO = "u83XtNuWpQcS/TVBox-mobile";
+    public static final String REPO = "pr1smx/TVBox-mobile";
     public static final String URL = "https://github.com/" + REPO + "/releases/latest/download";
 
     public static String getJson(String flavor) {
